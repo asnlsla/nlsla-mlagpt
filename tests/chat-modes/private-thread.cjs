@@ -48,7 +48,7 @@ async function main() {
     await modes.insertOne({ _id: key, mode: 'private-chat' });
 
     const reply = await post('/api/agents/chat', {
-      conversationId, endpoint: 'openAI', model: 'test-model',
+      conversationId, endpoint: 'Mock Model', model: 'test-model',
       spec: 'web-research', text: 'Find a public weather report.',
     }, token);
     const raw = await reply.text();
@@ -62,12 +62,17 @@ async function main() {
     const before = await modes.countDocuments({ '_id.user': owner });
     const fresh = await post('/api/agents/chat', {
       conversationId: 'new',
-      endpoint: 'openAI',
+      endpoint: 'Mock Model',
       model: 'test-model',
       spec: 'web-research',
       text: 'Synthetic public research request.',
     }, token);
-    await fresh.text();
+    const freshBody = await fresh.text();
+    console.log('Fresh chat:', fresh.status, freshBody.slice(0, 500));
+    const counts = await fetch('http://modes-mock:8081/counts').then(r => r.json());
+    console.log('Mock calls:', JSON.stringify(counts));
+    assert.ok(counts.modelRequests > 0, 'The fresh chat did not reach the mock model');
+    assert.ok(counts.searchRequests > 0, 'Web Research did not reach mock search');
 
     const research = await modes.find({
       '_id.user': owner,

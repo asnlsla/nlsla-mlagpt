@@ -46,19 +46,40 @@ jobs:
           cat > "$RUNNER_TEMP/modes.yaml" <<'CONFIG'
           version: 1.3.17
           cache: false
+          interface:
+            webSearch: true
+          webSearch:
+            searchProvider: searxng
+            searxngInstanceUrl: http://modes-mock:8081
+            scraperProvider: keenable
+            rerankerType: none
+            allowedAddresses:
+              - modes-mock:8081
+          endpoints:
+            custom:
+              - name: Mock Model
+                apiKey: synthetic-test-only
+                baseURL: http://modes-mock:8081/v1
+                models:
+                  default: [test-model]
+                  fetch: false
+                titleConvo: false
           modelSpecs:
             enforce: true
             list:
               - name: private-chat
                 label: Private Chat
                 webSearch: false
-                preset: {endpoint: openAI, model: test-model, web_search: false}
+                preset: {endpoint: Mock Model, model: test-model, web_search: false}
               - name: web-research
                 label: Web Research
                 default: true
                 webSearch: true
-                preset: {endpoint: openAI, model: test-model, web_search: true}
+                preset: {endpoint: Mock Model, model: test-model, web_search: true}
           CONFIG
+          docker run -d --name modes-mock --network modes-test \
+            -v "$GITHUB_WORKSPACE/tests/chat-modes/mock-services.cjs:/mock.cjs:ro" \
+            --entrypoint node nlsgpt-chat-modes:test /mock.cjs
           docker run -d --name modes-app --network modes-test \
             -v "$RUNNER_TEMP/modes.yaml:/app/librechat.yaml:ro" \
                 -e ALLOW_REGISTRATION=true -e ALLOW_EMAIL_LOGIN=true \
