@@ -50,7 +50,10 @@ async function main() {
       conversationId, endpoint: 'openAI', model: 'test-model',
       spec: 'web-research', text: 'Find a public weather report.',
     }, token);
-    const body = await reply.json().catch(() => ({}));
+    const raw = await reply.text();
+    console.log('Chat response:', reply.status,
+      reply.headers.get('content-type'), raw.slice(0, 700));
+    const body = (() => { try { return JSON.parse(raw); } catch { return {}; } })();
     assert.equal(reply.status, 409, `Chat returned HTTP ${reply.status}, code ${body.code ?? 'absent'}`);
     assert.equal(body.code, 'CONVERSATION_MODE_MISMATCH');
     assert.equal((await modes.findOne({ _id: key })).mode, 'private-chat');
