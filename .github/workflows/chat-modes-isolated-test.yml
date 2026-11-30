@@ -1,0 +1,63 @@
+name: NLSGPT isolated chat modes test
+
+on:
+  push:
+    branches: [nlsgpt-chat-modes-test-image]
+    paths: [.github/workflows/chat-modes-isolated-test.yml]
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  isolated-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Retrieve and verify the tested image
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/modes-image"
+          cd "$RUNNER_TEMP/modes-image"
+          gh run download 46501052696 --repo "$GITHUB_REPOSITORY" \
+            --name nlsgpt-chat-modes-73fa4f12061e678358f294952d29a4f95e4bfa62
+          sha256sum --check nlsgpt-chat-modes.sha256
+          docker load --input nlsgpt-chat-modes.tar.gz
+          docker image inspect nlsgpt-chat-modes:test >/dev/null
+
+      - name: Boot application with disposable MongoDB
+        run: |
+          set -euo pipefail
+          docker pull mongo:7
+          docker network create --internal modes-test
+          docker run -d --name modes-db --network modes-test mongo:7
+          for i in $(seq 1 45); do
+            if docker exec modes-db mongosh --quiet --eval 'db.adminCommand({ping:1}).ok' \
+                2>/dev/null | grep -qx 1; then break; fi
+            sleep 2
+          done
+          docker exec modes-db mongosh --quiet --eval 'db.adminCommand({ping:1}).ok' | grep -qx 1
+
+          docker run -d --name modes-app --network modes-test \
+            -e MONGO_URI=mongodb://modes-db:27017/nlsgpt_synthetic \
+            -e HOST=0.0.0.0 -e PORT=3080 -e SEARCH=false \
+            -e CREDS_KEY="$(openssl rand -hex 32)" \
+            -e CREDS_IV="$(openssl rand -hex 16)" \
+            -e JWT_SECRET="$(openssl rand -hex 32)" \
+            -e JWT_REFRESH_SECRET="$(openssl rand -hex 32)" \
+            nlsgpt-chat-modes:test
+
+          for i in $(seq 1 60); do
+            if docker exec modes-app node -e \
+              'fetch("http://127.0.0.1:3080/health").then(r=>process.exit(r.status===200?0:1)).catch(()=>process.exit(1))'
+            then
+              echo "PASS: isolated LibreChat returned HTTP 200"
+              exit 0
+            fi
+            [ "$(docker inspect -f '{{.State.Running}}' modes-app)" = true ] || break
+            sleep 2
+          done
+          docker logs --tail 50 modes-app
+          exit 1
