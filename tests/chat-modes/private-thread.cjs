@@ -59,6 +59,28 @@ async function main() {
     assert.equal(body.code, 'CONVERSATION_MODE_MISMATCH');
     assert.equal((await modes.findOne({ _id: key })).mode, 'private-chat');
     console.log('PASS: chat route rejected Web Research and kept the thread private');
+    const before = await modes.countDocuments({ '_id.user': owner });
+    const fresh = await post('/api/agents/chat', {
+      conversationId: 'new',
+      endpoint: 'openAI',
+      model: 'test-model',
+      spec: 'web-research',
+      text: 'Synthetic public research request.',
+    }, token);
+    await fresh.text();
+
+    const research = await modes.find({
+      '_id.user': owner,
+      mode: 'web-research',
+    }).toArray();
+    assert.equal(research.length, 1, 'New Web Research chat was not bound');
+    assert.equal(
+      await modes.countDocuments({ '_id.user': owner }),
+      before + 1,
+      'Unexpected number of conversation modes'
+    );
+    console.log('PASS: new Web Research chat received its own mode');
+
   } finally {
     await client.close();
   }
