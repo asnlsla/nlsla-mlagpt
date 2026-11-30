@@ -86,3 +86,6 @@ jobs:
 
       - name: Test private thread through chat API
         run: docker exec -i modes-app node < tests/chat-modes/private-thread.cjs
+
+      - name: Test Web Search permission by mode
+        run: docker exec -i modes-app node < tests/chat-modes/search-permission.cjs
