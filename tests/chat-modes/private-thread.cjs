@@ -70,8 +70,15 @@ async function main() {
     }, token);
     const freshBody = await fresh.text();
     console.log('Fresh chat:', fresh.status, freshBody.slice(0, 500));
-    const counts = await fetch('http://modes-mock:8081/counts').then(r => r.json());
-    console.log('Mock calls:', JSON.stringify(counts));
+    let counts;
+    for (let attempt = 0; attempt < 40; attempt++) {
+      counts = await fetch('http://modes-mock:8081/counts', {
+        signal: AbortSignal.timeout(2000),
+      }).then(r => r.json());
+      if (counts.modelRequests > 0 && counts.searchRequests > 0) break;
+      await new Promise(resolve => setTimeout(resolve, 500));
+    }
+    console.log('Mock calls after bounded wait:', JSON.stringify(counts));
     assert.ok(counts.modelRequests > 0, 'The fresh chat did not reach the mock model');
     assert.ok(counts.searchRequests > 0, 'Web Research did not reach mock search');
 
