@@ -108,5 +108,10 @@ jobs:
       - name: Test private thread through chat API
         run: docker exec -i modes-app node < tests/chat-modes/private-thread.cjs
 
+      - name: Show isolated application errors
+        if: failure()
+        run: |
+          docker logs modes-app --tail 150 2>&1 | tail -150
+
       - name: Test Web Search permission by mode
         run: docker exec -i modes-app node < tests/chat-modes/search-permission.cjs
