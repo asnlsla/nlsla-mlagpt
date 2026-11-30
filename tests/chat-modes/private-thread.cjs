@@ -1,0 +1,62 @@
+const assert = require('node:assert/strict');
+const { randomUUID } = require('node:crypto');
+const { MongoClient } = require('mongoose').mongo;
+
+async function post(path, body, token) {
+  return fetch('http://127.0.0.1:3080' + path, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(token && { Authorization: `Bearer ${token}` }),
+    },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(15000),
+  });
+}
+
+async function main() {
+  const email = 'mode-test@example.org';
+  const password = 'Synthetic-' + randomUUID();
+  const registration = await post('/api/auth/register', {
+    name: 'Mode Test', username: 'mode_test', email, password, confirm_password: password,
+  });
+  assert.ok(registration.ok, `Registration returned HTTP ${registration.status}`);
+
+  const client = new MongoClient(process.env.MONGO_URI);
+  try {
+    await client.connect();
+    const db = client.db();
+    const users = db.collection('users');
+    const user = await users.findOne({ email });
+    assert.ok(user, 'Synthetic account was not created');
+    await users.updateOne({ _id: user._id }, { $set: { emailVerified: true } });
+
+    const login = await post('/api/auth/login', { email, password });
+    assert.equal(login.status, 200, `Login returned HTTP ${login.status}`);
+    const { token } = await login.json();
+    assert.ok(token, 'Login did not issue a token');
+
+    const conversationId = randomUUID();
+    const owner = String(user._id);
+    await db.collection('conversations').insertOne({
+      conversationId, user: owner, title: 'Synthetic private thread',
+      spec: 'private-chat', messages: [], createdAt: new Date(), updatedAt: new Date(),
+    });
+    const key = { tenant: String(user.tenantId ?? ''), user: owner, conversation: conversationId };
+    const modes = db.collection('nlsgpt_conversation_modes');
+    await modes.insertOne({ _id: key, mode: 'private-chat' });
+
+    const reply = await post('/api/agents/chat', {
+      conversationId, endpoint: 'openAI', model: 'test-model',
+      spec: 'web-research', text: 'Find a public weather report.',
+    }, token);
+    const body = await reply.json().catch(() => ({}));
+    assert.equal(reply.status, 409, `Chat returned HTTP ${reply.status}, code ${body.code ?? 'absent'}`);
+    assert.equal(body.code, 'CONVERSATION_MODE_MISMATCH');
+    assert.equal((await modes.findOne({ _id: key })).mode, 'private-chat');
+    console.log('PASS: chat route rejected Web Research and kept the thread private');
+  } finally {
+    await client.close();
+  }
+}
+main().catch(error => { console.error(error.message); process.exitCode = 1; });

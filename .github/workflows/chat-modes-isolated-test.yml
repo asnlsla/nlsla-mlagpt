@@ -3,7 +3,7 @@ name: NLSGPT isolated chat modes test
 on:
   push:
     branches: [nlsgpt-chat-modes-test-image]
-    paths: [.github/workflows/chat-modes-isolated-test.yml]
+    paths: [.github/workflows/chat-modes-isolated-test.yml, 'tests/chat-modes/**']
 
 permissions:
   actions: read
@@ -14,6 +14,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Retrieve and verify the tested image
         env:
           GH_TOKEN: ${{ github.token }}
@@ -40,7 +43,26 @@ jobs:
           done
           docker exec modes-db mongosh --quiet --eval 'db.adminCommand({ping:1}).ok' | grep -qx 1
 
+          cat > "$RUNNER_TEMP/modes.yaml" <<'CONFIG'
+          version: 1.3.17
+          cache: false
+          modelSpecs:
+            enforce: true
+            list:
+              - name: private-chat
+                label: Private Chat
+                webSearch: false
+                preset: {endpoint: openAI, model: test-model, web_search: false}
+              - name: web-research
+                label: Web Research
+                default: true
+                webSearch: true
+                preset: {endpoint: openAI, model: test-model, web_search: true}
+          CONFIG
           docker run -d --name modes-app --network modes-test \
+            -v "$RUNNER_TEMP/modes.yaml:/app/librechat.yaml:ro" \
+                -e ALLOW_REGISTRATION=true -e ALLOW_EMAIL_LOGIN=true \
+                -e OPENAI_API_KEY=synthetic-test-only \
             -e MONGO_URI=mongodb://modes-db:27017/nlsgpt_synthetic \
             -e HOST=0.0.0.0 -e PORT=3080 -e SEARCH=false \
             -e CREDS_KEY="$(openssl rand -hex 32)" \
@@ -61,3 +83,6 @@ jobs:
           done
           docker logs --tail 50 modes-app
           exit 1
+
+      - name: Test private thread through chat API
+        run: docker exec -i modes-app node < tests/chat-modes/private-thread.cjs
