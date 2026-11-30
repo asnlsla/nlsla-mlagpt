@@ -48,7 +48,7 @@ async function main() {
     await modes.insertOne({ _id: key, mode: 'private-chat' });
 
     const reply = await post('/api/agents/chat', {
-      conversationId, endpoint: 'Mock Model', model: 'test-model',
+      conversationId, endpoint: 'Mock Model', endpointType: 'custom', model: 'test-model',
       spec: 'web-research', text: 'Find a public weather report.',
     }, token);
     const raw = await reply.text();
@@ -63,6 +63,7 @@ async function main() {
     const fresh = await post('/api/agents/chat', {
       conversationId: 'new',
       endpoint: 'Mock Model',
+      endpointType: 'custom',
       model: 'test-model',
       spec: 'web-research',
       text: 'Synthetic public research request.',
