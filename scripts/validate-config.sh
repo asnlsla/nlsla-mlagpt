@@ -429,11 +429,11 @@ done
 # conversation on every agent was silently saved as "New Chat" —
 # agents/title.js early-returns on titleConvo === false with no fallback. Direct
 # chats titled fine throughout, so nothing in a normal smoke test caught it.
-title_convo="$(yq -r '.endpoints.openAI.titleConvo' librechat.yaml 2>/dev/null)"
+title_convo="$(yq -r '.endpoints.azureOpenAI.titleConvo' librechat.yaml 2>/dev/null)"
 if [ "$title_convo" = "true" ]; then
-  pass "endpoints.openAI has titleConvo: true (agents get conversation titles)"
+  pass "endpoints.azureOpenAI has titleConvo: true (agents get conversation titles)"
 else
-  fail "endpoints.openAI titleConvo is '${title_convo:-unset}', must be true — agent conversations will all be saved as \"New Chat\" with no error anywhere"
+  fail "endpoints.azureOpenAI titleConvo is '${title_convo:-unset}', must be true — agent conversations will all be saved as \"New Chat\" with no error anywhere"
 fi
 
 # The title and memory models must be ones their endpoint actually serves.
@@ -443,15 +443,16 @@ model_served() {
   local provider="$1" model="$2"
   case "$provider" in
     openAI)    tr ',' '\n' <<< "$openai_models"    | grep -qxF "$model" ;;
+    azureOpenAI) yq -r '.endpoints.azureOpenAI.groups[].models | keys | .[]' librechat.yaml | grep -qxF "$model" ;;
     anthropic) tr ',' '\n' <<< "$anthropic_models" | grep -qxF "$model" ;;
     *)         yq -r ".endpoints.custom[] | select(.name == \"$provider\") | .models.default[]?" librechat.yaml | grep -qxF "$model" ;;
   esac
 }
-title_model="$(yq -r '.endpoints.openAI.titleModel // ""' librechat.yaml)"
-if [ -n "$title_model" ] && model_served openAI "$title_model"; then
-  pass "endpoints.openAI.titleModel '$title_model' is in OPENAI_MODELS"
+title_model="$(yq -r '.endpoints.azureOpenAI.titleModel // ""' librechat.yaml)"
+if [ -n "$title_model" ] && model_served azureOpenAI "$title_model"; then
+  pass "endpoints.azureOpenAI.titleModel '$title_model' is in the Azure deployment list"
 else
-  fail "endpoints.openAI.titleModel '${title_model:-unset}' is not in OPENAI_MODELS — titles would silently stop"
+  fail "endpoints.azureOpenAI.titleModel '${title_model:-unset}' is not in the Azure deployment list — titles would silently stop"
 fi
 memory_model="$(yq -r '.memory.agent.model // ""' librechat.yaml)"
 if known_endpoint "$memory_provider" && model_served "$memory_provider" "$memory_model"; then
