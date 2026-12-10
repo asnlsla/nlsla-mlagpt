@@ -29,6 +29,62 @@ http.createServer(async (req, res) => {
     });
   }
 
+  if (url.pathname === '/v1/responses' && req.method === 'POST') {
+    modelRequests++;
+    let raw = '';
+    for await (const chunk of req) raw += chunk;
+    const request = JSON.parse(raw);
+    const tools = (request.tools || []).map(tool => tool.name || tool.function?.name);
+    console.log('Responses tools:', JSON.stringify(tools));
+
+    const alreadySearched = (request.input || []).some(
+      item => item.type === 'function_call_output'
+    );
+    const searchTool = tools.find(name => /web_search/i.test(name || ''));
+    const output = searchTool && !alreadySearched
+      ? [{
+          id: 'fc_synthetic',
+          type: 'function_call',
+          status: 'completed',
+          call_id: 'call_synthetic_search',
+          name: searchTool,
+          arguments: '{"query":"synthetic public weather"}'
+        }]
+      : [{
+          id: 'msg_synthetic',
+          type: 'message',
+          status: 'completed',
+          role: 'assistant',
+          content: [{
+            type: 'output_text',
+            text: 'Synthetic public research response.',
+            annotations: []
+          }]
+        }];
+
+    const response = {
+      id: 'resp_synthetic_' + modelRequests,
+      object: 'response',
+      created_at: Math.floor(Date.now() / 1000),
+      status: 'completed',
+      model: 'test-model',
+      output,
+      usage: { input_tokens: 10, output_tokens: 10, total_tokens: 20 }
+    };
+    if (!request.stream) return send(res, 200, response);
+
+    res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+    for (const event of [
+      { type: 'response.created',
+        response: { ...response, status: 'in_progress', output: [] } },
+      { type: 'response.completed', response }
+    ]) {
+      res.write(`event: ${event.type}\\ndata: ${JSON.stringify(event)}\\n\\n`);
+    }
+    res.end('data: [DONE]\\n\\n');
+    return;
+  }
+
   if (url.pathname !== '/v1/chat/completions' || req.method !== 'POST') {
     return send(res, 404, { error: 'Unknown mock route' });
   }

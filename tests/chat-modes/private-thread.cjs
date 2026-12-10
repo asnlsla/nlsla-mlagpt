@@ -79,7 +79,10 @@ async function main() {
             encodeURIComponent(started.streamId) +
             '?generationCreatedAt=' + encodeURIComponent(started.generationCreatedAt),
           {
-            headers: { Authorization: `Bearer ${token}` },
+            headers: {
+              Authorization: `Bearer ${token}`,
+              'User-Agent': 'Mozilla/5.0 Chrome/120.0.0.0 Safari/537.36',
+            },
             signal: AbortSignal.timeout(8000),
           }
         );
