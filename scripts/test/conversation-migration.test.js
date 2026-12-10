@@ -27,7 +27,7 @@ const {
 } = require('../lib/conversation-migration.js');
 
 const RAW_MAP = JSON.parse(
-  fs.readFileSync(path.join(__dirname, '..', 'conversation-map.json'), 'utf8'),
+  fs.readFileSync(path.join(__dirname, '..', 'fixtures', 'conversation-map-2026-10.json'), 'utf8'),
 );
 const MAP = parseConversationMap(RAW_MAP);
 

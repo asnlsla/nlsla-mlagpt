@@ -267,6 +267,7 @@ while IFS= read -r provider; do
   fi
 done < <(jq -r 'to_entries[] | select(.key | startswith("_") | not) | .value.provider' scripts/model-map.json | sort -u)
 
+if [ -f scripts/conversation-map.json ]; then
 # conversation-map.json: a target that names an endpoint, spec or model the
 # configuration does not have would move conversations somewhere they cannot
 # be continued. The migration's own checks cannot see librechat.yaml, so this
@@ -319,6 +320,14 @@ done < <(jq -r '.targets | to_entries[] | select(.key | startswith("_") | not)
           | select(.key != "promptPrefix" and .key != "instructions" and .key != "greeting")' librechat.yaml \
         | jq -r --arg t "$target" --arg s "$spec" '[$t, $s, .key, (.value | tojson)] | @tsv'
     done)
+
+else
+  if [ -f scripts/fixtures/conversation-map-2026-10.json ]; then
+    pass "October conversation migration map is archived; no active migration map"
+  else
+    fail "Historical conversation migration map is missing"
+  fi
+fi
 
 while IFS= read -r endpoint; do
   [ -n "$endpoint" ] || continue
