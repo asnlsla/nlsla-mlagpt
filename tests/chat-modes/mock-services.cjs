@@ -40,13 +40,47 @@ http.createServer(async (req, res) => {
     tool.function?.name === 'web_search' || tool.name === 'web_search'
   );
 
+  const alreadySearched = (request.messages || []).some(
+    message => message.role === 'tool'
+  );
+  const shouldCallSearch = hasSearchTool && !alreadySearched;
+
   if (request.stream) {
-    return send(res, 422, {
-      error: 'Streaming request received; mock streaming support is needed'
+    res.writeHead(200, {
+      'Content-Type': 'text/event-stream',
+      'Cache-Control': 'no-cache',
     });
+    const common = {
+      id: 'synthetic-completion',
+      object: 'chat.completion.chunk',
+      created: Math.floor(Date.now() / 1000),
+      model: 'test-model',
+    };
+    const delta = shouldCallSearch
+      ? {
+          role: 'assistant',
+          tool_calls: [{
+            index: 0,
+            id: 'synthetic_search_call',
+            type: 'function',
+            function: {
+              name: 'web_search',
+              arguments: '{"query":"synthetic public weather"}'
+            }
+          }]
+        }
+      : { role: 'assistant', content: 'Synthetic response without search.' };
+    const chunk = (delta, finish_reason) =>
+      `data: ${JSON.stringify({
+        ...common, choices: [{ index: 0, delta, finish_reason }]
+      })}\\n\\n`;
+    res.write(chunk(delta, null));
+    res.write(chunk({}, shouldCallSearch ? 'tool_calls' : 'stop'));
+    res.end('data: [DONE]\\n\\n');
+    return;
   }
 
-  const message = hasSearchTool
+  const message = shouldCallSearch
     ? {
         role: 'assistant',
         content: null,
@@ -69,7 +103,7 @@ http.createServer(async (req, res) => {
     choices: [{
       index: 0,
       message,
-      finish_reason: hasSearchTool ? 'tool_calls' : 'stop'
+      finish_reason: shouldCallSearch ? 'tool_calls' : 'stop'
     }],
     usage: { prompt_tokens: 10, completion_tokens: 10, total_tokens: 20 }
   });

@@ -50,12 +50,15 @@ jobs:
             webSearch: true
           webSearch:
             searchProvider: searxng
-            searxngInstanceUrl: http://modes-mock:8081
+            searxngInstanceUrl: "${MOCK_SEARXNG_URL}"
             scraperProvider: keenable
             rerankerType: none
             allowedAddresses:
               - modes-mock:8081
           endpoints:
+            agents:
+              allowedProviders: ["Mock Model"]
+              capabilities: [web_search]
             custom:
               - name: Mock Model
                 apiKey: synthetic-test-only
@@ -83,7 +86,7 @@ jobs:
           docker run -d --name modes-app --network modes-test \
             -v "$RUNNER_TEMP/modes.yaml:/app/librechat.yaml:ro" \
                 -e ALLOW_REGISTRATION=true -e ALLOW_EMAIL_LOGIN=true \
-                -e OPENAI_API_KEY=synthetic-test-only \
+                -e MOCK_SEARXNG_URL=http://modes-mock:8081 \
             -e MONGO_URI=mongodb://modes-db:27017/nlsgpt_synthetic \
             -e HOST=0.0.0.0 -e PORT=3080 -e SEARCH=false \
             -e CREDS_KEY="$(openssl rand -hex 32)" \
