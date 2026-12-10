@@ -10,6 +10,7 @@ function send(res, status, body) {
 
 http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://mock:8081');
+  if (url.pathname !== '/counts') console.log('Mock request:', req.method, url.pathname);
 
   if (url.pathname === '/counts') {
     return send(res, 200, { searchRequests, modelRequests });

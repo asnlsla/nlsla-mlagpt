@@ -70,6 +70,26 @@ async function main() {
     }, token);
     const freshBody = await fresh.text();
     console.log('Fresh chat:', fresh.status, freshBody.slice(0, 500));
+
+    try {
+      const started = JSON.parse(freshBody);
+      if (started.streamId) {
+        const stream = await fetch(
+          'http://127.0.0.1:3080/api/agents/chat/stream/' +
+            encodeURIComponent(started.streamId) +
+            '?generationCreatedAt=' + encodeURIComponent(started.generationCreatedAt),
+          {
+            headers: { Authorization: `Bearer ${token}` },
+            signal: AbortSignal.timeout(8000),
+          }
+        );
+        console.log('Generation stream:', stream.status,
+          (await stream.text()).slice(0, 2000));
+      }
+    } catch (error) {
+      console.log('Generation stream diagnostic:', error.name, error.message);
+    }
+
     let counts;
     for (let attempt = 0; attempt < 40; attempt++) {
       counts = await fetch('http://modes-mock:8081/counts', {

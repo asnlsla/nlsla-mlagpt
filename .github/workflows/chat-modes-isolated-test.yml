@@ -115,6 +115,7 @@ jobs:
         if: failure()
         run: |
           docker logs modes-app --tail 150 2>&1 | tail -150
+          docker logs modes-mock --tail 60 2>&1 | tail -60
 
       - name: Test Web Search permission by mode
         run: docker exec -i modes-app node < tests/chat-modes/search-permission.cjs
