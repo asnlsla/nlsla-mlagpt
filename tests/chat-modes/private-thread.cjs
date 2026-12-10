@@ -86,8 +86,9 @@ async function main() {
             signal: AbortSignal.timeout(8000),
           }
         );
+        const streamText = await stream.text();
         console.log('Generation stream:', stream.status,
-          (await stream.text()).slice(0, 2000));
+          streamText.slice(-3500));
       }
     } catch (error) {
       console.log('Generation stream diagnostic:', error.name, error.message);

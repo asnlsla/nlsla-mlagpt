@@ -74,11 +74,40 @@ http.createServer(async (req, res) => {
     if (!request.stream) return send(res, 200, response);
 
     res.writeHead(200, { 'Content-Type': 'text/event-stream' });
-    for (const event of [
-      { type: 'response.created',
-        response: { ...response, status: 'in_progress', output: [] } },
-      { type: 'response.completed', response }
-    ]) {
+    const events = [{
+      type: 'response.created',
+      response: { ...response, status: 'in_progress', output: [] }
+    }];
+    if (output[0].type === 'function_call') {
+      const item = output[0];
+      events.push(
+        {
+          type: 'response.output_item.added',
+          output_index: 0,
+          item: { ...item, status: 'in_progress', arguments: '' }
+        },
+        {
+          type: 'response.function_call_arguments.delta',
+          item_id: item.id,
+          output_index: 0,
+          delta: item.arguments
+        },
+        {
+          type: 'response.function_call_arguments.done',
+          item_id: item.id,
+          output_index: 0,
+          call_id: item.call_id,
+          arguments: item.arguments
+        },
+        {
+          type: 'response.output_item.done',
+          output_index: 0,
+          item
+        }
+      );
+    }
+    events.push({ type: 'response.completed', response });
+    for (const event of events) {
       res.write(`event: ${event.type}\\ndata: ${JSON.stringify(event)}\\n\\n`);
     }
     res.end('data: [DONE]\\n\\n');
