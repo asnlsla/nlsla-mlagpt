@@ -1,0 +1,191 @@
+name: Build and test NLSGPT chat modes release image
+
+on:
+  push:
+    branches: [nlsgpt-chat-modes-release]
+    paths:
+      - patches/nlsgpt-chat-modes.patch
+      - librechat.yaml
+      - tests/chat-modes/**
+      - .github/workflows/chat-modes-release-image.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build-test-publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/checkout@v4
+        with:
+          repository: LibreChat-AI/LibreChat
+          ref: e8f3be08623663d4ad7f7241e693c94469b63bb0
+          path: source
+          persist-credentials: false
+
+      - name: Apply chat modes and pin the pilot Node runtime
+        working-directory: source
+        run: |
+          git apply --check ../patches/nlsgpt-chat-modes.patch
+          git apply ../patches/nlsgpt-chat-modes.patch
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path("Dockerfile")
+          text = path.read_text()
+          old = "FROM node:24.16.0-alpine AS node"
+          new = "FROM node:24.22.1-alpine3.24@sha256:06d7adf3e0ef61a13f1d28682726366f97a15aa1888c934d3ecec86c33918b53 AS node"
+          if text.count(old) != 1:
+              raise SystemExit("Unexpected upstream Node image")
+          path.write_text(text.replace(old, new))
+          PY
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build and load the test image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./source
+          load: true
+          tags: nlsgpt-chat-modes:test
+
+      - name: Verify runtime and compiled application
+        run: |
+          docker run --rm --network none --entrypoint node nlsgpt-chat-modes:test -e '
+            const assert = require("node:assert/strict");
+            assert.equal(process.version, "v24.22.1");
+            assert.equal(typeof require("/app/api/server/middleware/conversationMode.js"), "function");
+            assert.equal(typeof require("@librechat/api").applyModelSpecPreset, "function");
+            console.log("Test image smoke check passed");
+          '
+
+      - name: Validate release configuration
+        run: |
+          docker run --rm --network none \
+            -v "$GITHUB_WORKSPACE/librechat.yaml:/tmp/release.yaml:ro" \
+            --entrypoint node nlsgpt-chat-modes:test -e '
+              const assert = require("node:assert/strict");
+              const fs = require("node:fs");
+              const yaml = require("js-yaml");
+              const { configSchema } = require("librechat-data-provider");
+              const config = yaml.load(fs.readFileSync("/tmp/release.yaml", "utf8"));
+              const result = configSchema.strict().safeParse(config);
+              if (!result.success) {
+                console.error(JSON.stringify(result.error.issues, null, 2));
+                process.exit(1);
+              }
+              assert.deepEqual(
+                config.modelSpecs.list.map(spec => spec.name),
+                ["web-research", "private-chat"]
+              );
+              assert.equal(config.modelSpecs.enforce, true);
+              assert.equal(config.interface.webSearch, true);
+              console.log("PASS: release config passes LibreChat schema");
+            '
+
+      - name: Boot application with disposable MongoDB
+        run: |
+          set -euo pipefail
+          docker pull mongo:7
+          docker network create --internal modes-test
+          docker run -d --name modes-db --network modes-test mongo:7
+          for i in $(seq 1 45); do
+            if docker exec modes-db mongosh --quiet --eval 'db.adminCommand({ping:1}).ok' \
+                2>/dev/null | grep -qx 1; then break; fi
+            sleep 2
+          done
+          docker exec modes-db mongosh --quiet --eval 'db.adminCommand({ping:1}).ok' | grep -qx 1
+
+          cat > "$RUNNER_TEMP/modes.yaml" <<'CONFIG'
+          version: 1.3.17
+          cache: false
+          interface:
+            webSearch: true
+          webSearch:
+            searchProvider: searxng
+            searxngInstanceUrl: "${MOCK_SEARXNG_URL}"
+            scraperProvider: keenable
+            rerankerType: none
+            allowedAddresses:
+              - modes-mock:8081
+          endpoints:
+            agents:
+              allowedProviders: ["Mock Model"]
+              capabilities: [web_search]
+            custom:
+              - name: Mock Model
+                apiKey: synthetic-test-only
+                baseURL: http://modes-mock:8081/v1
+                models:
+                  default: [test-model]
+                  fetch: false
+                titleConvo: false
+          modelSpecs:
+            enforce: true
+            list:
+              - name: private-chat
+                label: Private Chat
+                webSearch: false
+                preset: {endpoint: Mock Model, model: test-model, web_search: false, disableStreaming: true}
+              - name: web-research
+                label: Web Research
+                default: true
+                webSearch: true
+                preset: {endpoint: Mock Model, model: test-model, web_search: true, disableStreaming: true}
+          CONFIG
+          docker run -d --name modes-mock --network modes-test \
+            -v "$GITHUB_WORKSPACE/tests/chat-modes/mock-services.cjs:/mock.cjs:ro" \
+            --entrypoint node nlsgpt-chat-modes:test /mock.cjs
+          docker run -d --name modes-app --network modes-test \
+            -v "$RUNNER_TEMP/modes.yaml:/app/librechat.yaml:ro" \
+                -e ALLOW_REGISTRATION=true -e ALLOW_EMAIL_LOGIN=true \
+                -e MOCK_SEARXNG_URL=http://modes-mock:8081 \
+            -e MONGO_URI=mongodb://modes-db:27017/nlsgpt_synthetic \
+            -e HOST=0.0.0.0 -e PORT=3080 -e SEARCH=false \
+            -e CREDS_KEY="$(openssl rand -hex 32)" \
+            -e CREDS_IV="$(openssl rand -hex 16)" \
+            -e JWT_SECRET="$(openssl rand -hex 32)" \
+            -e JWT_REFRESH_SECRET="$(openssl rand -hex 32)" \
+            nlsgpt-chat-modes:test
+
+          for i in $(seq 1 60); do
+            if docker exec modes-app node -e \
+              'fetch("http://127.0.0.1:3080/health").then(r=>process.exit(r.status===200?0:1)).catch(()=>process.exit(1))'
+            then
+              echo "PASS: isolated LibreChat returned HTTP 200"
+              exit 0
+            fi
+            [ "$(docker inspect -f '{{.State.Running}}' modes-app)" = true ] || break
+            sleep 2
+          done
+          docker logs --tail 50 modes-app
+          exit 1
+
+      - name: Test private thread through chat API
+        run: docker exec -i modes-app node < tests/chat-modes/private-thread.cjs
+
+      - name: Show isolated application errors
+        if: failure()
+        run: |
+          docker logs modes-app --tail 150 2>&1 | tail -150
+          docker logs modes-mock --tail 60 2>&1 | tail -60
+
+      - name: Test Web Search permission by mode
+        run: docker exec -i modes-app node < tests/chat-modes/search-permission.cjs
+
+      - name: Publish tested image to GHCR
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          image="ghcr.io/asnlsla/nlsla-mlagpt-chat-modes:sha-${GITHUB_SHA}"
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker tag nlsgpt-chat-modes:test "$image"
+          docker push "$image"
+          echo "Published $image"
