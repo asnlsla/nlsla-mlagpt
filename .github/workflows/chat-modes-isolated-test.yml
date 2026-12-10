@@ -73,12 +73,12 @@ jobs:
               - name: private-chat
                 label: Private Chat
                 webSearch: false
-                preset: {endpoint: Mock Model, model: test-model, web_search: false}
+                preset: {endpoint: Mock Model, model: test-model, web_search: false, disableStreaming: true}
               - name: web-research
                 label: Web Research
                 default: true
                 webSearch: true
-                preset: {endpoint: Mock Model, model: test-model, web_search: true}
+                preset: {endpoint: Mock Model, model: test-model, web_search: true, disableStreaming: true}
           CONFIG
           docker run -d --name modes-mock --network modes-test \
             -v "$GITHUB_WORKSPACE/tests/chat-modes/mock-services.cjs:/mock.cjs:ro" \
