@@ -1,0 +1,57 @@
+name: Validate NLSGPT chat modes release
+
+on:
+  push:
+    branches: [nlsgpt-chat-modes-release]
+    paths:
+      - librechat.yaml
+      - .github/workflows/chat-modes-release-validate.yml
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Load verified test image
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/modes-image"
+          cd "$RUNNER_TEMP/modes-image"
+          gh run download 46501052696 --repo "$GITHUB_REPOSITORY" \
+            --name nlsgpt-chat-modes-73fa4f12061e678358f294952d29a4f95e4bfa62
+          sha256sum --check nlsgpt-chat-modes.sha256
+          docker load --input nlsgpt-chat-modes.tar.gz
+
+      - name: Validate release configuration
+        run: |
+          docker run --rm --network none \
+            -v "$GITHUB_WORKSPACE/librechat.yaml:/tmp/release.yaml:ro" \
+            --entrypoint node nlsgpt-chat-modes:test -e '
+              const assert = require("node:assert/strict");
+              const fs = require("node:fs");
+              const yaml = require("js-yaml");
+              const { configSchema } = require("librechat-data-provider");
+              const config = yaml.load(fs.readFileSync("/tmp/release.yaml", "utf8"));
+              const result = configSchema.strict().safeParse(config);
+              if (!result.success) {
+                console.error(JSON.stringify(result.error.issues, null, 2));
+                process.exit(1);
+              }
+              assert.deepEqual(
+                config.modelSpecs.list.map(spec => spec.name),
+                ["web-research", "private-chat"]
+              );
+              assert.equal(config.modelSpecs.enforce, true);
+              assert.equal(config.interface.webSearch, true);
+              console.log("PASS: release config passes LibreChat schema");
+            '
