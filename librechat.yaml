@@ -407,12 +407,10 @@ summarization:
 #
 # The API keys are left to the schema defaults, which read those variables.
 #
-# ⚠️  A failed rerank is silent to users. LibreChat logs "Error using Jina
-# reranker" and falls back to the first few excerpts in page order. The old
-# key ran out of credit and every rerank failed from at least August to
-# October 2026. If web search answers seem to miss the relevant part of long
-# documents, check the error log for that line first.
+# Web Research uses Serper for search and page extraction.
+# No separate reranker or additional search vendor is configured.
 webSearch:
   searchProvider: "serper"
-  scraperProvider: "firecrawl"
-  rerankerType: "jina"
+  scraperProvider: "serper"
+  rerankerType: "none"
+  serperApiKey: "${SERPER_API_KEY}"
