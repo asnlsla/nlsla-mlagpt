@@ -41,7 +41,7 @@ jobs:
       - name: Create CI gateway env placeholder
         run: |
           sudo install -d -m 755 /srv/librechat/gateway
-          sudo install -m 600 /dev/null /srv/librechat/gateway/gateway.env
+          sudo install -m 644 /dev/null /srv/librechat/gateway/gateway.env
 
       - name: Validate configuration
         run: ./scripts/validate-config.sh
