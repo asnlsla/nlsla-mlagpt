@@ -38,6 +38,11 @@ jobs:
           sudo chmod +x /usr/local/bin/yq
           yq --version
 
+      - name: Create CI gateway env placeholder
+        run: |
+          sudo install -d -m 755 /srv/librechat/gateway
+          sudo install -m 644 /dev/null /srv/librechat/gateway/gateway.env
+
       - name: Validate configuration
         run: ./scripts/validate-config.sh
 

@@ -1,0 +1,119 @@
+diff --git a/api/server/controllers/agents/request.js b/api/server/controllers/agents/request.js
+index 7135ca4..290b01b 100644
+--- a/api/server/controllers/agents/request.js
++++ b/api/server/controllers/agents/request.js
+@@ -1,3 +1,5 @@
++const mongoose = require('mongoose');
++const bindConversationMode = require('~/server/middleware/conversationMode');
+ const { logger, tenantStorage, createChatExpirationDate } = require('@librechat/data-schemas');
+ const { v5: uuidv5 } = require('uuid');
+ const {
+@@ -883,6 +885,33 @@ const ResumableAgentController = async (req, res, next, initializeClient, addTit
+         ? uuidv5(`${userId}:${clientRequestId}`, NEW_CONVERSATION_IDEMPOTENCY_NAMESPACE)
+         : crypto.randomUUID());
+   }
++  const overrideId = req.body.overrideConvoId?.split(Constants.COMMON_DIVIDER)[0];
++  try {
++    const spec = getRequestModelSpec(req, endpointOption);
++    const existing = isNewConvo ? await getConvo(userId, conversationId) : null;
++    const mode = overrideId && overrideId !== conversationId
++      ? null
++      : await bindConversationMode(mongoose.connection.collection('nlsgpt_conversation_modes'), {
++          userId, tenantId, conversationId,
++          isNew: isNewConvo && existing == null,
++          spec: spec?.name,
++        });
++    if (!mode) {
++      startupTelemetry?.end('rejected');
++      return sendGenerationJson(res, 409, {
++        code: 'CONVERSATION_MODE_MISMATCH',
++        error: 'Start a new chat to switch between Private Chat and Web Research.',
++      }, generationProtocolVersion);
++    }
++    req[Symbol.for('nlsgpt.conversationMode')] = mode;
++  } catch (error) {
++    logger.error('[NLSGPT] Conversation mode lookup failed', { name: error.name });
++    startupTelemetry?.end('rejected');
++    return sendGenerationJson(res, 503, {
++      code: 'CONVERSATION_MODE_UNAVAILABLE',
++      error: 'Could not verify the chat mode. Please try again shortly.',
++    }, generationProtocolVersion);
++  }
+   const conversationAnchorPromise = resolveConversationCreatedAt({
+     userId,
+     conversationId,
+diff --git a/api/server/middleware/conversationMode.js b/api/server/middleware/conversationMode.js
+new file mode 100644
+index 0000000..0645ce8
+--- /dev/null
++++ b/api/server/middleware/conversationMode.js
+@@ -0,0 +1,29 @@
++const { isDeepStrictEqual } = require('node:util');
++
++/** Only the authenticated chat controller supplies the identity and new-thread decision. */
++async function bindConversationMode(collection, { userId, tenantId, conversationId, isNew, spec }) {
++  if (!userId || !conversationId || conversationId === 'new' || typeof isNew !== 'boolean') {
++    throw new Error('Missing conversation identity');
++  }
++
++  const key = { tenant: String(tenantId ?? ''), user: String(userId), conversation: conversationId };
++  const requested = spec === 'web-research' ? 'web-research' : 'private-chat';
++  const initial = isNew ? requested : 'private-chat';
++
++  try {
++    await collection.updateOne(
++      { _id: key },
++      { $setOnInsert: { mode: initial } },
++      { upsert: true },
++    );
++  } catch (error) {
++    if (error.code !== 11000 || !isDeepStrictEqual(error.keyValue?._id, key)) {
++      throw error;
++    }
++  }
++
++  const stored = await collection.findOne({ _id: key }, { projection: { mode: 1 } });
++  return stored?.mode === requested ? requested : null;
++}
++
++module.exports = bindConversationMode;
+diff --git a/client/src/hooks/Input/useSelectMention.ts b/client/src/hooks/Input/useSelectMention.ts
+index 62bd9fe..9c0b98a 100644
+--- a/client/src/hooks/Input/useSelectMention.ts
++++ b/client/src/hooks/Input/useSelectMention.ts
+@@ -95,6 +95,16 @@ export default function useSelectMention({
+         preset.model = assistantsMap?.[newEndpoint]?.[preset.assistant_id]?.model;
+       }
+ 
++      // A privacy-mode change starts outside the current conversation and project.
++      const modes = ['private-chat', 'web-research'];
++      if (
++        conversation?.spec !== spec.name &&
++        (modes.includes(spec.name) || modes.includes(conversation?.spec ?? ''))
++      ) {
++        newConversation({ template: { chatProjectId: null }, preset });
++        return;
++      }
++
+       const isModular = isCurrentModular && isNewModular && shouldSwitch;
+       if (isExistingConversation && isModular) {
+         template.endpointType = newEndpointType as EModelEndpoint | undefined;
+diff --git a/packages/api/src/tools/rolePermissions.ts b/packages/api/src/tools/rolePermissions.ts
+index 18487e6..53d1fb1 100644
+--- a/packages/api/src/tools/rolePermissions.ts
++++ b/packages/api/src/tools/rolePermissions.ts
+@@ -77,6 +77,14 @@ export async function checkToolRolePermission({
+   context = 'toolRolePermissions',
+   throwOnError = false,
+ }: CheckToolRolePermissionParams): Promise<boolean> {
++  // Only the conversation-mode middleware may authorize search for this request.
++  if (permissionType === PermissionTypes.WEB_SEARCH) {
++    const modeKey = Symbol.for('nlsgpt.conversationMode');
++    const request = req as (ServerRequest & { [modeKey]?: string }) | undefined;
++    if (request?.[modeKey] !== 'web-research') {
++      return false;
++    }
++  }
+   let allowed = false;
+   try {
+     allowed = await checkAccessWithRequestCache({
