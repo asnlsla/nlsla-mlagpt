@@ -4,8 +4,8 @@ x-security-patch:
   upstream-image: ghcr.io/librechat-ai/librechat:v0.8.8
   upstream-commit: e8f3be08623663d4ad7f7241e693c94469b63bb0
   node-version: 24.22.1
-  build-run: https://github.com/asnlsla/nlsla-mlagpt/actions/runs/48630213408
+  build-run: https://github.com/asnlsla/nlsla-mlagpt/actions/runs/49378480917
 
 services:
   api:
-    image: ghcr.io/asnlsla/nlsla-mlagpt-chat-modes:sha-a005cf2f942cfd0fc2a8a3421bf9ebfa72c7f49e@sha256:4b82269af3c61fdb46ff644623f28a336dabe3dbc2188f7b8e583433dfa8667a
+    image: ghcr.io/asnlsla/nlsla-mlagpt-chat-modes:sha-a33e800fca44628ad5f867acae52643be16163e2@sha256:73391148765be597282f2d42bba90f5c634d9af4b231f6a5ba6cf0e2b08d347e
