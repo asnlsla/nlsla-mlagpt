@@ -91,6 +91,55 @@ index 0000000..0645ce8
 +}
 +
 +module.exports = bindConversationMode;
+diff --git a/client/src/hooks/Chat/useChatFunctions.ts b/client/src/hooks/Chat/useChatFunctions.ts
+index 18bb4fa..4f4c771 100644
+--- a/client/src/hooks/Chat/useChatFunctions.ts
++++ b/client/src/hooks/Chat/useChatFunctions.ts
+@@ -48,6 +48,7 @@ import { revealedQueuedTurnFamily } from '~/store/steer';
+ import store, { useGetEphemeralAgent } from '~/store';
+ import { startupConfigKey } from '~/data-provider';
+ import useUserKey from '~/hooks/Input/useUserKey';
++import useLocalize from '~/hooks/useLocalize';
+ import { useAuthContext } from '~/hooks';
+ 
+ /** A revalidating cache younger than this is locally authoritative (the run
+@@ -223,6 +224,7 @@ export default function useChatFunctions({
+   setConversation: SetterOrUpdater<TConversation | null>;
+ }) {
+   const navigate = useNavigate();
++  const localize = useLocalize();
+   const getSender = useGetSender();
+   const { user } = useAuthContext();
+   const queryClient = useQueryClient();
+@@ -336,6 +338,20 @@ export default function useChatFunctions({
+     }
+ 
+     const conversation = cloneDeep(immutableConversation);
++    const replayedFiles =
++      overrideFiles ??
++      (isRegenerate
++        ? getMessages()?.find((message) => message.messageId === messageId)?.files
++        : undefined);
++    const fileCount = replayedFiles == null ? (files?.size ?? 0) : replayedFiles.length;
++    const nlsgptWebResearchFileConfirmed =
++      conversation?.spec === 'web-research' && fileCount > 0;
++    if (
++      nlsgptWebResearchFileConfirmed &&
++      !window.confirm(localize('com_ui_web_research_file_confirmation'))
++    ) {
++      return false;
++    }
+     const latestCodeApprovalMode = getConversation()?.codeApprovalMode;
+     const codeApprovalMode =
+       latestCodeApprovalMode != null && codeApprovalModes.includes(latestCodeApprovalMode)
+@@ -769,6 +785,7 @@ export default function useChatFunctions({
+       initialResponse,
+       isTemporary,
+       ephemeralAgent,
++      ...(nlsgptWebResearchFileConfirmed && { nlsgptWebResearchFileConfirmed: true }),
+       editedContent,
+       editPrefixLength,
+       addedConvo,
 diff --git a/client/src/hooks/Input/useSelectMention.ts b/client/src/hooks/Input/useSelectMention.ts
 index 62bd9fe..9c0b98a 100644
 --- a/client/src/hooks/Input/useSelectMention.ts
@@ -112,6 +161,18 @@ index 62bd9fe..9c0b98a 100644
        const isModular = isCurrentModular && isNewModular && shouldSwitch;
        if (isExistingConversation && isModular) {
          template.endpointType = newEndpointType as EModelEndpoint | undefined;
+diff --git a/client/src/locales/en/translation.json b/client/src/locales/en/translation.json
+index 2d81936..da0774a 100644
+--- a/client/src/locales/en/translation.json
++++ b/client/src/locales/en/translation.json
+@@ -2956,6 +2956,7 @@
+   "com_ui_wakeup_tasks_finished": "{{0}} background tasks finished",
+   "com_ui_wakeup_view_activity": "View activity",
+   "com_ui_wait_for_tool_steps": "Wait for the next step instead",
++  "com_ui_web_research_file_confirmation": "Before sending this file in Web Research, confirm that it contains no confidential client information or identifying details. This chat can send search queries to Serper. Select Cancel to review the file or switch to Private Chat; select OK only if the file is appropriate for public research.",
+   "com_ui_web_search": "Web Search",
+   "com_ui_web_search_cohere_key": "Enter Cohere API Key",
+   "com_ui_web_search_firecrawl_url": "Firecrawl API URL (optional)",
 diff --git a/packages/api/src/tools/rolePermissions.ts b/packages/api/src/tools/rolePermissions.ts
 index 18487e6..53d1fb1 100644
 --- a/packages/api/src/tools/rolePermissions.ts
@@ -131,3 +192,43 @@ index 18487e6..53d1fb1 100644
    let allowed = false;
    try {
      allowed = await checkAccessWithRequestCache({
+diff --git a/packages/data-provider/src/createPayload.ts b/packages/data-provider/src/createPayload.ts
+index 6d080df..3b30203 100644
+--- a/packages/data-provider/src/createPayload.ts
++++ b/packages/data-provider/src/createPayload.ts
+@@ -19,6 +19,7 @@ export default function createPayload(submission: t.TSubmission) {
+     isContinued,
+     isTemporary,
+     isRegenerate,
++    nlsgptWebResearchFileConfirmed,
+     compact,
+     conversation,
+     editedContent,
+@@ -57,6 +58,7 @@ export default function createPayload(submission: t.TSubmission) {
+     /** A compaction borrows the regenerate shape client-side only: the server
+      *  must see it as a compaction, never as a regenerated user turn. */
+     isRegenerate: compact === true ? undefined : isRegenerate,
++    ...(nlsgptWebResearchFileConfirmed === true && { nlsgptWebResearchFileConfirmed: true }),
+     ...(compact === true && { compact: true }),
+     editedContent,
+     conversationId,
+diff --git a/packages/data-provider/src/types.ts b/packages/data-provider/src/types.ts
+index 6811882..78603fa 100644
+--- a/packages/data-provider/src/types.ts
++++ b/packages/data-provider/src/types.ts
+@@ -144,6 +144,7 @@ export type TEphemeralAgent = {
+ 
+ export type TPayload = Partial<TMessage> &
+   Partial<TEndpointOption> & {
++    nlsgptWebResearchFileConfirmed?: boolean;
+     isContinued: boolean;
+     isRegenerate?: boolean;
+     /** Manual context compaction: summarize the branch up to `parentMessageId`
+@@ -202,6 +203,7 @@ export type TEditedContent =
+ 
+ export type TSubmission = {
+   userMessage: TMessage;
++  nlsgptWebResearchFileConfirmed?: boolean;
+   isEdited?: boolean;
+   isContinued?: boolean;
+   isTemporary: boolean;
