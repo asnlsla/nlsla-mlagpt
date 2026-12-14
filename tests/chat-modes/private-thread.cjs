@@ -118,6 +118,32 @@ async function main() {
     );
     console.log('PASS: new Web Research chat received its own mode');
 
+    const callsBeforeDenial = await fetch('http://modes-mock:8081/counts')
+      .then(r => r.json());
+    const unconfirmed = await post('/api/agents/chat', {
+      conversationId: 'new',
+      endpoint: 'Mock Model',
+      endpointType: 'custom',
+      model: 'test-model',
+      spec: 'web-research',
+      text: 'Summarize the synthetic attachment.',
+      files: [{
+        file_id: 'synthetic-confirmation-test',
+        filename: 'synthetic.txt',
+        filepath: '/tmp/synthetic.txt',
+        type: 'text/plain',
+      }],
+    }, token);
+    const rejection = await unconfirmed.json();
+    assert.equal(unconfirmed.status, 428, JSON.stringify(rejection));
+    assert.equal(rejection.code, 'WEB_RESEARCH_FILE_CONFIRMATION_REQUIRED');
+    const callsAfterDenial = await fetch('http://modes-mock:8081/counts')
+      .then(r => r.json());
+    assert.deepEqual(callsAfterDenial, callsBeforeDenial,
+      'Rejected attachment reached the model or search service');
+    console.log('PASS: unconfirmed Web Research attachment was rejected before external calls');
+
+
   } finally {
     await client.close();
   }
