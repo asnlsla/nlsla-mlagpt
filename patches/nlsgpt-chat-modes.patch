@@ -1,5 +1,5 @@
 diff --git a/api/server/controllers/agents/request.js b/api/server/controllers/agents/request.js
-index 7135ca4..290b01b 100644
+index 7135ca4..ec019d1 100644
 --- a/api/server/controllers/agents/request.js
 +++ b/api/server/controllers/agents/request.js
 @@ -1,3 +1,5 @@
@@ -8,7 +8,7 @@ index 7135ca4..290b01b 100644
  const { logger, tenantStorage, createChatExpirationDate } = require('@librechat/data-schemas');
  const { v5: uuidv5 } = require('uuid');
  const {
-@@ -883,6 +885,33 @@ const ResumableAgentController = async (req, res, next, initializeClient, addTit
+@@ -883,6 +885,47 @@ const ResumableAgentController = async (req, res, next, initializeClient, addTit
          ? uuidv5(`${userId}:${clientRequestId}`, NEW_CONVERSATION_IDEMPOTENCY_NAMESPACE)
          : crypto.randomUUID());
    }
@@ -31,6 +31,20 @@ index 7135ca4..290b01b 100644
 +      }, generationProtocolVersion);
 +    }
 +    req[Symbol.for('nlsgpt.conversationMode')] = mode;
++
++    if (
++      mode === 'web-research' &&
++      Array.isArray(req.body.files) &&
++      req.body.files.length > 0 &&
++      req.body.nlsgptWebResearchFileConfirmed !== true
++    ) {
++      startupTelemetry?.end('rejected');
++      return sendGenerationJson(res, 428, {
++        code: 'WEB_RESEARCH_FILE_CONFIRMATION_REQUIRED',
++        error: 'Review the attached files before continuing in Web Research.',
++      }, generationProtocolVersion);
++    }
++
 +  } catch (error) {
 +    logger.error('[NLSGPT] Conversation mode lookup failed', { name: error.name });
 +    startupTelemetry?.end('rejected');
