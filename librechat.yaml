@@ -122,7 +122,7 @@ interface:
   # organization's policies before you let anyone log in. See
   # docs/modules/branding.md. Shipping someone else's terms of service is worse
   # than shipping none.
-  customWelcome: "Welcome to NLSGPT - NLSLA's internal AI assistant. Do not enter confidential client information, identifying details, or upload confidential documents in Web Research. For confidential work, select Private Chat before entering information."
+  customWelcome: "Welcome to NLSGPT - NLSLA's internal AI assistant. Be mindful of entering client information or uploading confidential documents in Web Research. For confidential work, select Private Chat before entering information. Pick your mode, bring your questions, and let's get to work!"
   webSearch: true
   sharedLinks: false
 # =============================================================================
